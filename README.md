@@ -8,10 +8,11 @@ Type an idea, pick a style, and a Pollinations text model writes a complete sing
 
 ## How it works
 
-1. You paste your own Pollinations key. It is stored in your browser only and sent only to `gen.pollinations.ai` (Pollinations Pay, so players spend their own balance).
+1. You sign in with Pollinations (the official Connect button). The app gets a key limited to your own balance, with a spending cap you set. You can revoke it any time.
 2. One `POST /v1/chat/completions` call asks `openai/gpt-5.4-nano` for a single HTML document with a canvas game.
-3. The reply is cleaned and, if the model ran out of room, closed automatically so the game still runs.
-4. The game runs in a sandboxed iframe, so generated code cannot touch the page or your key.
+3. The reply is cleaned, and if the model ran out of room it is closed automatically.
+4. Each game is run once in a hidden sandboxed frame first. If it throws an error or draws nothing, the app asks for a new version, up to three tries.
+5. The game you play runs in a sandboxed iframe, so generated code cannot touch the page or your key.
 
 ## Run it
 
