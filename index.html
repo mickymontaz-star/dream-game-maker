@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Dream Game Maker</title>
+<script defer src="https://cdn.jsdelivr.net/npm/@pollinations/ui@0.1.0-alpha.20/dist/connect.js"></script>
 <meta name="description" content="Describe the game you dream of and get a playable game you can share. Built on Pollinations.">
 <style>
   :root{--bg:#0e1020;--panel:#171a30;--ink:#eef0ff;--mute:#9aa0c8;--acc:#ffb347;--acc2:#7c5cff;--line:#2a2f55}
@@ -59,11 +60,12 @@
         </select>
       </div>
       <div>
-        <label for="key">Your Pollinations key</label>
-        <input id="key" type="password" autocomplete="off" placeholder="sk_...">
+        <label>Your Pollinations account</label>
+        <polli-connect budget="1" expiry="7" models="text"></polli-connect>
       </div>
     </div>
-    <p class="hint">The game is written from your own Pollinations balance (Pollinations Pay). The key stays in this browser and is sent only to gen.pollinations.ai. Get one free at <a href="https://enter.pollinations.ai/keys" target="_blank" rel="noopener">enter.pollinations.ai/keys</a>.</p>
+    </div>
+    <p class="hint">Sign in with Pollinations and the game is written from your own balance. You set a spending limit and can revoke access any time. New to Pollinations? Signing in creates a free account.</p>
 
     <div class="bar" style="margin-top:14px">
       <button id="make">Make my game</button>
@@ -93,7 +95,7 @@
   var TEXT_MODEL = "openai/gpt-5.4-nano";
   var MAX_TOKENS = 9000;
   var $ = function(id){ return document.getElementById(id); };
-  var idea=$("idea"), genre=$("genre"), key=$("key"), make=$("make"), statusEl=$("status");
+  var idea=$("idea"), genre=$("genre"), connect=document.querySelector("polli-connect"), make=$("make"), statusEl=$("status");
   var stage=$("stage"), frame=$("frame"), meta=$("meta");
   var currentHtml = "";
 
@@ -110,8 +112,7 @@
     $("chips").appendChild(b);
   });
 
-  try{ key.value = localStorage.getItem("dgm_key") || ""; idea.value = localStorage.getItem("dgm_idea") || ""; }catch(e){}
-  key.addEventListener("input",function(){ try{localStorage.setItem("dgm_key",key.value.trim());}catch(e){} });
+  try{ idea.value = localStorage.getItem("dgm_idea") || ""; }catch(e){}
   idea.addEventListener("input",function(){ try{localStorage.setItem("dgm_idea",idea.value);}catch(e){} });
 
   function say(msg,isErr){ statusEl.textContent=msg||""; statusEl.className=isErr?"err":""; }
@@ -181,7 +182,7 @@
         ]
       })
     }).then(function(res){
-      if(res.status === 401) throw new Error("That key was not accepted. Check it at enter.pollinations.ai/keys.");
+      if(res.status === 401) throw new Error("That key was not accepted. Sign in again with the button above.");
       if(res.status === 402) throw new Error("This key has no pollen left for the text model.");
       if(res.status === 429 || res.status >= 500){
         var te = new Error("Pollinations is busy right now (" + res.status + "). Try again in a minute."); te.transient = true; throw te;
@@ -236,8 +237,8 @@
   }
 
   make.onclick = function(){
-    var text = idea.value.trim(), k = key.value.trim();
-    if(!k){ say("Paste your Pollinations key first. It is free at enter.pollinations.ai/keys.", true); return; }
+    var text = idea.value.trim(), k = (connect && connect.apiKey) || "";
+    if(!k){ say("Sign in with Pollinations first (the button above), then make your game.", true); return; }
     if(text.length < 6){ say("Describe your game in a few words first.", true); return; }
     make.disabled = true;
     var started = Date.now(), MAX = 3, lastWhy = "";
