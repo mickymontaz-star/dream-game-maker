@@ -157,7 +157,18 @@
     return l.indexOf("<canvas") !== -1 && l.indexOf("<script") !== -1;
   }
 
-  function call(userText, k){
+  // Pollinations sometimes answers 500/502/503/429 for a moment. Wait and try again before giving up.
+  function call(userText, k, tries){
+    tries = tries || 0;
+    return callOnce(userText, k).catch(function(e){
+      if(e && e.transient && tries < 3){
+        return new Promise(function(r){ setTimeout(r, 2500 * (tries + 1)); }).then(function(){ return call(userText, k, tries + 1); });
+      }
+      throw e;
+    });
+  }
+
+  function callOnce(userText, k){
     return fetch("https://gen.pollinations.ai/v1/chat/completions", {
       method: "POST",
       headers: {"Content-Type":"application/json", Authorization:"Bearer "+k},
@@ -172,6 +183,9 @@
     }).then(function(res){
       if(res.status === 401) throw new Error("That key was not accepted. Check it at enter.pollinations.ai/keys.");
       if(res.status === 402) throw new Error("This key has no pollen left for the text model.");
+      if(res.status === 429 || res.status >= 500){
+        var te = new Error("Pollinations is busy right now (" + res.status + "). Try again in a minute."); te.transient = true; throw te;
+      }
       return res.json().then(function(j){
         if(!res.ok){
           var m = j && j.error && (j.error.message || j.error);
@@ -187,6 +201,32 @@
     });
   }
 
+
+  // Run the game once in a hidden frame. Pass only if no script error and the canvas draws something.
+  function selfTest(html){
+    return new Promise(function(resolve){
+      var f = document.createElement("iframe");
+      f.sandbox = "allow-scripts";
+      f.style.cssText = "position:fixed;left:-9999px;top:0;width:480px;height:360px;border:0";
+      var done = false, err = "";
+      function finish(ok, why){ if(done) return; done = true; window.removeEventListener("message", onMsg); f.remove(); resolve({ok:ok, why:why}); }
+      function onMsg(ev){
+        if(ev.source !== f.contentWindow || !ev.data || ev.data.dgm !== 1) return;
+        if(ev.data.type === "error") err = ev.data.msg;
+        if(ev.data.type === "report") finish(!err && ev.data.drawn, err || (ev.data.drawn ? "" : "blank canvas"));
+      }
+      window.addEventListener("message", onMsg);
+      var probe = "<script>(function(){var P=function(o){parent.postMessage(Object.assign({dgm:1},o),'*')};" +
+        "window.addEventListener('error',function(e){P({type:'error',msg:String(e.message)})});" +
+        "window.addEventListener('unhandledrejection',function(e){P({type:'error',msg:String(e.reason)})});" +
+        "setTimeout(function(){var c=document.querySelector('canvas'),drawn=false;try{if(c){var x=c.getContext('2d');var w=c.width,h=c.height;var d=x.getImageData(0,0,w,h).data;var first=d[0]+','+d[1]+','+d[2]+','+d[3];for(var i=4;i<d.length;i+=4*37){if((d[i]+','+d[i+1]+','+d[i+2]+','+d[i+3])!==first){drawn=true;break}}}}catch(e){drawn=true}P({type:'report',drawn:drawn})},2500)})()<\/script>";
+      var low = html.toLowerCase(), at = low.indexOf("<head>");
+      f.srcdoc = at !== -1 ? html.slice(0, at+6) + probe + html.slice(at+6) : probe + html;
+      document.body.appendChild(f);
+      setTimeout(function(){ finish(false, err || "no response"); }, 9000);
+    });
+  }
+
   function show(html, note){
     currentHtml = html;
     frame.srcdoc = html;
@@ -199,17 +239,30 @@
     var text = idea.value.trim(), k = key.value.trim();
     if(!k){ say("Paste your Pollinations key first. It is free at enter.pollinations.ai/keys.", true); return; }
     if(text.length < 6){ say("Describe your game in a few words first.", true); return; }
-    make.disabled = true; say("Writing your game. This takes about a minute...");
-    var started = Date.now();
-    var prompt = "Game idea: " + text + "\nStyle: " + genre.value + ".\nMake it fun within the first 5 seconds.";
-    call(prompt, k).then(function(r){
-      var html = clean(r.text);
-      var rep = repair(html);
-      if(!playable(rep.html)) throw new Error("The model did not return a playable game. Try again, or simplify the idea.");
-      var secs = Math.round((Date.now()-started)/1000);
-      show(rep.html, "Written in " + secs + " seconds" + (rep.fixed ? ". The end of the file was cut short, so it was closed automatically. If it misbehaves, make it again." : "."));
-      say("Your game is ready. Click it once, then play.");
-    }).catch(function(e){
+    make.disabled = true;
+    var started = Date.now(), MAX = 3, lastWhy = "";
+    var base = "Game idea: " + text + "\nStyle: " + genre.value + ".\nMake it fun within the first 5 seconds.";
+    function attempt(n){
+      say("Writing your game (try " + n + " of " + MAX + "). This takes about a minute...");
+      var prompt = base + (lastWhy ? "\nThe previous version failed with: " + lastWhy + ". Declare every variable. Keep it simple and make sure it runs." : "");
+      return call(prompt, k).then(function(r){
+        var rep = repair(clean(r.text));
+        if(!playable(rep.html)){ lastWhy = "no canvas game"; if(n < MAX) return attempt(n+1); throw new Error("The model did not return a playable game. Try again, or simplify the idea."); }
+        say("Testing your game (try " + n + " of " + MAX + ")...");
+        return selfTest(rep.html).then(function(t){
+          if(t.ok){
+            var secs = Math.round((Date.now()-started)/1000);
+            show(rep.html, "Written and tested in " + secs + " seconds" + (n > 1 ? " (took " + n + " tries)" : "") + (rep.fixed ? ". The end of the file was cut short, so it was closed automatically." : "."));
+            say("Your game is ready. Click it once, then play.");
+          } else {
+            lastWhy = t.why || "script error";
+            if(n < MAX) return attempt(n+1);
+            throw new Error("The game kept failing its test (" + lastWhy + "). Try a simpler idea.");
+          }
+        });
+      });
+    }
+    attempt(1).catch(function(e){
       say(e && e.message ? e.message : "Something went wrong. Try again.", true);
     }).then(function(){ make.disabled = false; });
   };
