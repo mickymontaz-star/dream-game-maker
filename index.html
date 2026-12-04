@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dream Game Maker</title>
+<meta name="description" content="Describe the game you dream of and get a playable game you can share. Built on Pollinations.">
+<style>
+  :root{--bg:#0e1020;--panel:#171a30;--ink:#eef0ff;--mute:#9aa0c8;--acc:#ffb347;--acc2:#7c5cff;--line:#2a2f55}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  body{min-height:100vh;background:radial-gradient(900px 500px at 80% -10%,#2b2466 0,transparent 60%),radial-gradient(700px 400px at -10% 110%,#5a2a1a55 0,transparent 60%),var(--bg)}
+  .wrap{max-width:980px;margin:0 auto;padding:22px 16px 60px}
+  h1{font-size:clamp(26px,5vw,40px);margin:6px 0 4px;letter-spacing:-.5px}
+  h1 span{color:var(--acc)}
+  .sub{color:var(--mute);margin:0 0 18px;line-height:1.5}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px}
+  label{display:block;font-size:13px;color:var(--mute);margin:12px 0 6px}
+  textarea,input,select{width:100%;background:#0f1226;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:11px 12px;font:inherit}
+  textarea{min-height:92px;resize:vertical}
+  .row{display:flex;gap:10px;flex-wrap:wrap}
+  .row>*{flex:1 1 180px}
+  button{cursor:pointer;border:0;border-radius:12px;padding:12px 16px;font:inherit;font-weight:700;color:#1a1204;background:var(--acc)}
+  button.alt{background:#262b52;color:var(--ink);border:1px solid var(--line)}
+  button:disabled{opacity:.55;cursor:not-allowed}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .chip{background:#1d2142;border:1px solid var(--line);color:var(--ink);padding:7px 11px;border-radius:999px;font-size:13px;font-weight:500}
+  .hint{font-size:12px;color:var(--mute);margin:6px 0 0;line-height:1.5}
+  .hint a{color:var(--acc)}
+  #status{min-height:22px;margin:14px 0 0;color:var(--mute);font-size:14px}
+  #status.err{color:#ff8a8a}
+  .stage{margin-top:16px;display:none}
+  .frame{width:100%;height:min(70vh,640px);border:1px solid var(--line);border-radius:14px;background:#000}
+  .bar{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+  .bar button{flex:1 1 150px}
+  footer{margin-top:26px;color:var(--mute);font-size:12px;text-align:center}
+  footer a{color:var(--mute)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Dream <span>Game</span> Maker</h1>
+  <p class="sub">Describe the game you dream of. You get a playable game in about a minute, then play it here, download it, or share it.</p>
+
+  <div class="card">
+    <label for="idea">Your dream game</label>
+    <textarea id="idea" maxlength="400" placeholder="A cozy game where I catch falling stars with a little cloud"></textarea>
+    <div class="chips" id="chips"></div>
+
+    <div class="row">
+      <div>
+        <label for="genre">Style</label>
+        <select id="genre">
+          <option value="arcade">Arcade</option>
+          <option value="puzzle">Puzzle</option>
+          <option value="platformer">Platformer</option>
+          <option value="shooter">Shooter</option>
+          <option value="cozy">Cozy and relaxed</option>
+        </select>
+      </div>
+      <div>
+        <label for="key">Your Pollinations key</label>
+        <input id="key" type="password" autocomplete="off" placeholder="sk_...">
+      </div>
+    </div>
+    <p class="hint">The game is written from your own Pollinations balance (Pollinations Pay). The key stays in this browser and is sent only to gen.pollinations.ai. Get one free at <a href="https://enter.pollinations.ai/keys" target="_blank" rel="noopener">enter.pollinations.ai/keys</a>.</p>
+
+    <div class="bar" style="margin-top:14px">
+      <button id="make">Make my game</button>
+    </div>
+    <div id="status" role="status"></div>
+  </div>
+
+  <div class="stage" id="stage">
+    <iframe id="frame" class="frame" title="Your game" sandbox="allow-scripts allow-pointer-lock"></iframe>
+    <div class="bar">
+      <button class="alt" id="restart">Restart</button>
+      <button class="alt" id="full">Full screen</button>
+      <button class="alt" id="dl">Download game</button>
+      <button class="alt" id="share">Copy share link</button>
+    </div>
+    <p class="hint" id="meta"></p>
+  </div>
+
+  <footer>
+    <a href="https://pollinations.ai/?ref=badge" target="_blank" rel="noopener"><img alt="Made with pollinations.ai" src="https://raw.githubusercontent.com/pollinations/pollinations/main/packages/ui/src/brand/badge-made-with.svg" height="22" style="vertical-align:middle"></a>
+    <div style="margin-top:8px">Made with pollinations.ai</div>
+  </footer>
+</div>
+
+<script>
+(function(){
+  var TEXT_MODEL = "openai/gpt-5.4-nano";
+  var MAX_TOKENS = 9000;
+  var $ = function(id){ return document.getElementById(id); };
+  var idea=$("idea"), genre=$("genre"), key=$("key"), make=$("make"), statusEl=$("status");
+  var stage=$("stage"), frame=$("frame"), meta=$("meta");
+  var currentHtml = "";
+
+  var EXAMPLES = [
+    "A cozy game where I catch falling stars with a little cloud",
+    "Dodge giant rolling pumpkins as a tiny ghost",
+    "A rhythm game where I tap the beat with a drummer frog",
+    "Defend my campfire from waves of moths"
+  ];
+  EXAMPLES.forEach(function(t){
+    var b=document.createElement("button");
+    b.type="button"; b.className="chip"; b.textContent=t;
+    b.onclick=function(){ idea.value=t; };
+    $("chips").appendChild(b);
+  });
+
+  try{ key.value = localStorage.getItem("dgm_key") || ""; idea.value = localStorage.getItem("dgm_idea") || ""; }catch(e){}
+  key.addEventListener("input",function(){ try{localStorage.setItem("dgm_key",key.value.trim());}catch(e){} });
+  idea.addEventListener("input",function(){ try{localStorage.setItem("dgm_idea",idea.value);}catch(e){} });
+
+  function say(msg,isErr){ statusEl.textContent=msg||""; statusEl.className=isErr?"err":""; }
+
+  var SYSTEM =
+    "You write complete, playable single-file browser games.\n" +
+    "Reply with ONLY one HTML document. No markdown fences, no commentary.\n" +
+    "HARD LIMIT: the whole file must be under 7000 characters. Keep code compact, no long comments.\n" +
+    "Rules: one <canvas> that fills the window, vanilla JS only, no external libraries, images or fonts, draw everything with canvas shapes and emoji.\n" +
+    "Controls: arrow keys or WASD plus touch or mouse drag, whichever suits the game.\n" +
+    "Must have: a visible score, a clear goal, increasing difficulty, a game over screen and a restart on key or tap.\n" +
+    "Finish the file: it must end with <\/script></body></html>.";
+
+  function clean(raw){
+    var t = String(raw||"").trim();
+    var m = t.match(/```(?:html)?\s*([\s\S]*?)```/i);
+    if(m) t = m[1].trim();
+    var i = t.search(/<!doctype html|<html/i);
+    if(i > 0) t = t.slice(i);
+    return t;
+  }
+
+  // If the model ran out of room, close the open tags so the game still runs.
+  function repair(html){
+    var h = html, fixed = false, low = h.toLowerCase();
+    if(low.indexOf("</html>") === -1){
+      fixed = true;
+      var openScript = (low.match(/<script/g)||[]).length > (low.match(/<\/script>/g)||[]).length;
+      if(openScript){
+        // cut back to the last complete statement or block
+        var cut = Math.max(h.lastIndexOf(";"), h.lastIndexOf("}"));
+        if(cut > h.length * 0.5) h = h.slice(0, cut + 1);
+        h += "\n<\/script>";
+      }
+      if(h.toLowerCase().indexOf("</body>") === -1) h += "\n</body>";
+      h += "\n</html>";
+    }
+    return {html:h, fixed:fixed};
+  }
+
+  function playable(html){
+    var l = html.toLowerCase();
+    return l.indexOf("<canvas") !== -1 && l.indexOf("<script") !== -1;
+  }
+
+  function call(userText, k){
+    return fetch("https://gen.pollinations.ai/v1/chat/completions", {
+      method: "POST",
+      headers: {"Content-Type":"application/json", Authorization:"Bearer "+k},
+      body: JSON.stringify({
+        model: TEXT_MODEL,
+        max_tokens: MAX_TOKENS,
+        messages: [
+          {role:"system", content: SYSTEM},
+          {role:"user", content: userText}
+        ]
+      })
+    }).then(function(res){
+      if(res.status === 401) throw new Error("That key was not accepted. Check it at enter.pollinations.ai/keys.");
+      if(res.status === 402) throw new Error("This key has no pollen left for the text model.");
+      return res.json().then(function(j){
+        if(!res.ok){
+          var m = j && j.error && (j.error.message || j.error);
+          throw new Error((m && String(m).slice(0,180)) || ("Pollinations answered " + res.status + "."));
+        }
+        var c = j.choices && j.choices[0];
+        var text = c && c.message && c.message.content || "";
+        // Pollinations answers some account problems as plain text, not as an error
+        if(text && text.toLowerCase().indexOf("<canvas") === -1 && text.toLowerCase().indexOf("quest balance") !== -1)
+          throw new Error("This key only spends Quest balance and this request needs more. Allow paid balance for the key, or top up.");
+        return {text:text, finish:c && c.finish_reason};
+      });
+    });
+  }
+
+  function show(html, note){
+    currentHtml = html;
+    frame.srcdoc = html;
+    stage.style.display = "block";
+    meta.textContent = note || "";
+    stage.scrollIntoView({behavior:"smooth", block:"start"});
+  }
+
+  make.onclick = function(){
+    var text = idea.value.trim(), k = key.value.trim();
+    if(!k){ say("Paste your Pollinations key first. It is free at enter.pollinations.ai/keys.", true); return; }
+    if(text.length < 6){ say("Describe your game in a few words first.", true); return; }
+    make.disabled = true; say("Writing your game. This takes about a minute...");
+    var started = Date.now();
+    var prompt = "Game idea: " + text + "\nStyle: " + genre.value + ".\nMake it fun within the first 5 seconds.";
+    call(prompt, k).then(function(r){
+      var html = clean(r.text);
+      var rep = repair(html);
+      if(!playable(rep.html)) throw new Error("The model did not return a playable game. Try again, or simplify the idea.");
+      var secs = Math.round((Date.now()-started)/1000);
+      show(rep.html, "Written in " + secs + " seconds" + (rep.fixed ? ". The end of the file was cut short, so it was closed automatically. If it misbehaves, make it again." : "."));
+      say("Your game is ready. Click it once, then play.");
+    }).catch(function(e){
+      say(e && e.message ? e.message : "Something went wrong. Try again.", true);
+    }).then(function(){ make.disabled = false; });
+  };
+
+  $("restart").onclick = function(){ if(currentHtml) frame.srcdoc = currentHtml; };
+  $("full").onclick = function(){ if(frame.requestFullscreen) frame.requestFullscreen(); };
+  $("dl").onclick = function(){
+    if(!currentHtml) return;
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([currentHtml], {type:"text/html"}));
+    a.download = "my-dream-game.html";
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+  $("share").onclick = function(){
+    if(!currentHtml) return;
+    var link = location.href.split("#")[0] + "#g=" + encodeURIComponent(btoa(unescape(encodeURIComponent(currentHtml))));
+    (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(function(){
+      say("Share link copied. Anyone who opens it plays your game.");
+    }).catch(function(){ say("Could not copy. Use Download game instead.", true); });
+  };
+
+  // open a shared game from the link
+  (function(){
+    var m = location.hash.match(/^#g=(.+)$/);
+    if(!m) return;
+    try{
+      var html = decodeURIComponent(escape(atob(decodeURIComponent(m[1]))));
+      if(playable(html)) show(html, "A shared game. Make your own above.");
+    }catch(e){}
+  })();
+})();
+</script>
+</body>
+</html>
